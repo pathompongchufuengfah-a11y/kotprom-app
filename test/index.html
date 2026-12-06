@@ -336,7 +336,7 @@ const MON = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','ม�
 const MON_FULL = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
 
 let S = null;            // สถานะล่าสุดจากเซิร์ฟเวอร์
-const APP_V = '2026-12-03b';   // รุ่นหน้าแอป — ขึ้นท้ายจอ ไว้เช็คว่าอัปไฟล์ใหม่ขึ้น GitHub แล้วจริง (แก้ทุกครั้งที่ปล่อยรุ่นใหม่)
+const APP_V = '2026-12-06a';   // รุ่นหน้าแอป — ขึ้นท้ายจอ ไว้เช็คว่าอัปไฟล์ใหม่ขึ้น GitHub แล้วจริง (แก้ทุกครั้งที่ปล่อยรุ่นใหม่)
 /** ป้ายท้ายจอ: รุ่นหน้าแอป + เปิดจากที่ไหน (กลุ่ม = กดเข้างานแล้วแจ้งกลุ่มเองได้) */
 function appFoot() {
   let t = '';
@@ -402,13 +402,16 @@ async function sendReport() {
   drawReport();                                         // ปุ่มขึ้น "กำลังส่ง…" ทันที
   const body = { text: rp.text, cat: rp.cat, page: rpPage(), app: APP_V, errs: RP_ERRS.slice(), ua: navigator.userAgent.slice(0, 160), rid: rp.rid };
   let res = null, why = '';
-  const noLine = new Promise(r => setTimeout(() => r('wait'), 8000));
   for (let i = 0; i < 3 && !res; i++) {
+    let tm;
+    // จับเวลาใหม่ทุกรอบ 20 วิ (Apps Script เริ่มเย็นอาจตอบช้า) · ส่งซ้ำใช้ rid เดิม เซิร์ฟเวอร์ไม่บันทึกซ้ำ
+    const slow = new Promise(r => { tm = setTimeout(() => r('wait'), 20000); });
     try {
-      const r = await Promise.race([api('report', body), noLine]);   // LINE ยังไม่พร้อม (เปิดไม่สำเร็จ) → ไม่รอตลอดไป
-      if (r === 'wait') { why = 'เปิด LINE ไม่สำเร็จ'; break; }
+      const r = await Promise.race([api('report', body), slow]);
+      if (r === 'wait') { why = 'เซิร์ฟเวอร์ตอบช้า/LINE ยังไม่พร้อม'; continue; }
       res = r;
     } catch (e) { why = e.message; await sleep(1000 * (i + 1)); }
+    finally { clearTimeout(tm); }
   }
   rp.sending = false;
   if (res && res.ok) { rp = { cat: '', text: '', sending: false, rid: '' }; closeReport(); toast(res.text, 'ok', 8000); return; }
@@ -1038,8 +1041,9 @@ function renderTime() {
     html += `<div class="card"><div class="note warn" style="margin-top:0">📣 ยังไม่ได้แจ้งในกลุ่ม<br><span style="font-size:15px">${esc(pendingShare.split('\n')[0])}</span></div>
       ${inGroup() ? '' : '<div class="muted" style="font-size:14px;margin-top:6px">ไม่ได้เปิดจากห้องแชทกลุ่ม · แตะส่งแล้วเลือกกลุ่มร้าน</div>'}
       ${shareErr ? `<div class="muted" style="font-size:14px;margin-top:6px">LINE ตอบว่า: ${esc(shareErr)}${/FORBIDDEN|permission/i.test(shareErr) ? ' → ติ๊ก chat_message.write ในหน้า LIFF' : ''}</div>` : ''}
-      <div class="gap" style="height:10px"></div><div class="row"><button class="small-btn" id="bShare" style="flex:2">📣 ${inGroup() ? 'ส่งแจ้งอีกครั้ง' : 'เลือกกลุ่มแล้วส่ง'}</button>
-      <button class="small-btn ghost" id="bShareX" style="flex:1">ไม่ต้อง</button></div></div>`;
+      <div class="gap" style="height:10px"></div>
+      <button class="btn" id="bShare">${busy.share ? 'กำลังส่ง…' : '📣 ' + (inGroup() ? 'ส่งแจ้งกลุ่มอีกครั้ง' : 'เลือกกลุ่มแล้วส่ง')}<small>เวลาถูกบันทึกแล้ว · แค่แจ้งเข้ากลุ่มยังไม่ไป</small></button>
+      <div class="center" style="margin-top:8px"><button class="small-btn ghost" id="bShareX">ไม่ต้องแจ้ง</button></div></div>`;
   }
 
   // 1) สถานะ
@@ -1117,7 +1121,7 @@ function renderTime() {
   const on = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
   on('bTest', testShare);
   on('bIn', checkIn);
-  on('bShare', () => shareToGroup(pendingShare, null, true));
+  on('bShare', async () => { if (busy.share) return; busy.share = true; render(); try { await shareToGroup(pendingShare, null, true); } finally { busy.share = false; render(); } });
   on('bShareX', () => { setPendingShare(''); render(); });
   // รอบ A: ส่งเวลาที่แตะ (tap) ไปด้วย — เซิร์ฟเวอร์ใช้เวลานี้ถ้าไม่เก่ากว่า 90 วิ (ไม่โดนนับช้าเพราะรอคิว/เน็ต)
   on('bOut', () => twoTap('out', () => {
@@ -2117,7 +2121,7 @@ function renderAdmin() {
                    x.bill === 'due' ? `<span class="pill warn">${x.daysLeft ? 'เหลือ ' + x.daysLeft + ' วัน' : 'ครบวันนี้'}</span>` :
                    !x.group ? '<span class="pill">ยังไม่ผูกกลุ่ม</span>' : '<span class="pill ok">ใช้งาน</span>';
       return `<button class="item" data-shop="${esc(x.id)}" style="width:100%;text-align:left"><div class="main"><div class="name">${esc(x.name)}</div>
-        <div class="sub">${esc(x.id)} · ${x.staff} คน${x.until ? ' · ครบกำหนด ' + dmy(x.until) : ''}${x.by ? ' · สร้างโดย ' + esc(x.by) : ''}</div></div>${pill}</button>`;
+        <div class="sub">${x.room ? '🏠 ' + esc(x.room) + ' · ' : ''}${esc(x.id)} · ${x.staff} คน${x.needUpdate ? ' · 🔄 รออัปเดต' : ''}${x.until ? ' · ครบกำหนด ' + dmy(x.until) : ''}${x.by ? ' · สร้างโดย ' + esc(x.by) : ''}</div></div>${pill}</button>`;
     }).join('');
     const sy = admData.sys;
     const sysBox = !sy ? loadingHtml() : !sy.ok ? `<div class="note bad">${esc(sy.error || sy.text || '')}</div>` : `
@@ -2130,6 +2134,7 @@ function renderAdmin() {
     body = `<div class="stat3"><div><b>${r.shops.length}</b><span>ร้าน</span></div><div><b>${r.staffTotal}</b><span>พนักงาน</span></div>
         <div><b style="color:${r.owe ? 'var(--bad)' : 'var(--warn)'}">${r.owe || r.due || 0}</b><span>${r.owe ? 'ค้างชำระ' : 'ใกล้ครบกำหนด'}</span></div></div>
       <button class="btn" id="aNew">+ สร้างร้านใหม่<small>4 ขั้น ไม่ต้องเขียนโค้ด</small></button>
+      ${r.creator ? updBox(r) : ''}
       ${r.creator ? `<div class="more center">${moreBtn('sys', 'ตั้งค่าการเก็บเงิน')} ${moreBtn('adm', 'แอดมิน')}</div>${moreBox('sys', sysBox)}${moreBox('adm', admBox())}` :
         '<div class="note" style="margin:0 0 12px">คุณเป็นแอดมิน · เห็นเฉพาะร้านที่คุณสร้าง</div>'}<div class="gap"></div>
       <div class="card"><h2>ร้านทั้งหมด</h2>${items ? `<div class="list">${items}</div>` :
@@ -2138,6 +2143,11 @@ function renderAdmin() {
   app.innerHTML = body;
   const n = document.getElementById('aNew');
   if (n) n.onclick = () => { adm = { view: 'wizard' }; renderAdmin(); };
+  const ug = document.getElementById('uAll');
+  if (ug) ug.onclick = async () => {
+    const res = await act('adminUpdate', {});
+    if (res) { admData.upd = res; toast(res.text, res.ok ? 'ok' : 'warn', 3500); admData.home = await api('adminShops'); renderAdmin(); }
+  };
   if (moreOpen === 'sys' && !admData.sys) api('adminSystem').then(x => { admData.sys = x; if (adm.view === 'home') renderAdmin(); }).catch(() => {});
   const ys = document.getElementById('ySave');
   if (ys) ys.onclick = async () => {
@@ -2157,6 +2167,14 @@ function renderAdmin() {
     const res = await act('adminRemoveAdmin', { uid: b.dataset.rmadm });
     if (res && res.ok) { admData.admins = res; renderAdmin(); }
   }));
+}
+
+/** ปุ่มอัปเดตทุกร้าน (ผู้สร้างระบบ) · ค่าตั้งเดิมคงไว้ · ฟีเจอร์ใหม่ปิด · ร้านไหนพังบอกชื่อ */
+function updBox(r) {
+  const u = admData.upd, n = r.needUpdate || 0;
+  const res = !u ? '' : `<div class="note ${u.ok ? '' : 'bad'}" style="margin-top:8px">${esc(u.text)}${(u.failed || []).map(f => '<br>❌ ' + esc(f.name || f.id) + ': ' + esc(f.why)).join('')}${(u.done || []).filter(d => d.added.length).map(d => '<br>➕ ' + esc(d.name) + ': ' + d.added.map(esc).join(', ')).join('')}</div>`;
+  return `<div class="card"><h2>🔄 อัปเดตระบบ</h2><div class="muted" style="font-size:16px">${n ? n + ' ร้านยังไม่ได้อัปเดตเป็นรุ่นล่าสุด' : 'ทุกร้านเป็นรุ่นล่าสุดแล้ว'} · ค่าตั้งเดิมอยู่ครบ ไม่ลบข้อมูล ฟีเจอร์ใหม่ปิดไว้ก่อน</div>
+    <button class="small-btn" id="uAll" style="width:100%;margin-top:8px">อัปเดตทุกร้าน</button>${res}</div>`;
 }
 
 /** ผู้สร้างระบบเท่านั้น: ตั้ง/ถอดแอดมิน (LINE uid + ชื่อ) · แอดมินเห็นเฉพาะร้านที่ตัวเองสร้าง */
@@ -2429,6 +2447,10 @@ function renderAdmShop(app) {
       ${r.gps ? `<div class="card"><h2>ตำแหน่งร้าน</h2>${locBox('al', r.gps, admLocBusy)}</div>` : ''}
       <div class="card"><h2>📧 ไฟล์ร้านไป Drive เจ้าของ</h2><div class="muted" style="font-size:16px">${r.ownerEmail ? 'ส่งให้ ' + esc(r.ownerEmail) + ' แล้ว · ส่งซ้ำได้' : 'แชร์ไฟล์ชีตร้าน (และรูปเข้างาน) ให้ Gmail ของเจ้าของ'}</div>
         <div class="row" style="margin-top:8px"><input id="sMail" type="email" inputmode="email" value="${esc(r.ownerEmail || '')}" placeholder="owner@gmail.com" style="flex:1"><button class="small-btn" id="sMailGo">ส่ง</button></div></div>
+      <div class="card"><h2>🏠 ห้อง (กลุ่มร้านของลูกค้ารายเดียวกัน)</h2><div class="muted" style="font-size:16px">ร้านที่ใส่ชื่อห้องเดียวกันจะอยู่กลุ่มเดียวกันในหน้าร้านทั้งหมด · เว้นว่าง = ไม่อยู่ห้องไหน</div>
+        <div class="row" style="margin-top:8px"><input id="sRoom" value="${esc((r.shop && r.shop.room) || '')}" maxlength="40" placeholder="เช่น พี่รีนา" style="flex:1"><button class="small-btn" id="sRoomGo">บันทึก</button></div></div>
+      <div class="card"><h2>🔄 อัปเดตร้านนี้</h2><div class="muted" style="font-size:16px">${r.shop && r.shop.needUpdate ? 'ร้านนี้ยังไม่ได้อัปเดตเป็นรุ่นล่าสุด' : 'ร้านนี้เป็นรุ่นล่าสุดแล้ว'} · อัปเดตแล้วค่าตั้งเดิมอยู่ครบ ฟีเจอร์ใหม่ปิดไว้ก่อน</div>
+        <button class="small-btn" id="sUpdGo" style="width:100%;margin-top:8px">อัปเดตร้านนี้</button></div>
       <div class="card"><h2>การใช้งาน</h2>
       <button class="btn quiet${armed === 'sClose' ? ' confirm' : ''}" id="sClose" style="margin:0">${armed === 'sClose' ? 'แตะอีกครั้ง ยืนยัน' : closed ? 'เปิดใช้งานร้านอีกครั้ง' : 'ปิดการใช้งานร้าน'}<small>${closed ? 'พนักงานกลับมาใช้ได้ทันที' : 'พนักงานร้านนี้จะใช้ไม่ได้ (ข้อมูลยังอยู่)'}</small></button></div>`)}
     <div class="gap"></div>
@@ -2460,6 +2482,8 @@ function renderAdmShop(app) {
     async b => { const res = await act('adminSetShop', { shop: sh.id, shifts: b }); if (res && res.ok) { moreOpen = 'as'; loadAdmin(); } return res && res.ok; });
   app.querySelectorAll('[data-eu]').forEach(b => b.onclick = () => twoTap('eu' + b.dataset.eu, () => edit({ op: 'unbind', name: r.staff[+b.dataset.eu].name })));
   app.querySelectorAll('[data-el]').forEach(b => b.onclick = () => twoTap('el' + b.dataset.el, () => { const e = r.staff[+b.dataset.el]; edit({ op: e.left ? 'back' : 'leave', name: e.name }); }));
+  if ($('sRoomGo')) $('sRoomGo').onclick = async () => { const res = await act('adminSetShop', { shop: sh.id, room: $('sRoom').value.trim() }); if (res && res.ok) { toast(res.text, 'ok', 2500); loadAdmin(); } };
+  if ($('sUpdGo')) $('sUpdGo').onclick = async () => { const res = await act('adminUpdate', { shop: sh.id }); if (res) { toast(res.text, res.ok ? 'ok' : 'warn', 3500); loadAdmin(); } };
   if ($('sMailGo')) $('sMailGo').onclick = async () => { const res = await act('adminSetShop', { shop: sh.id, ownerEmail: $('sMail').value.trim() }); if (res && res.ok) loadAdmin(); };
   if ($('sUntilGo')) $('sUntilGo').onclick = async () => { const res = await act('adminSetShop', { shop: sh.id, until: $('sUntil').value }); if (res && res.ok) loadAdmin(); };
   if ($('sClose')) $('sClose').onclick = () => twoTap('sClose', async () => { const res = await act('adminSetShop', { shop: sh.id, status: closed ? 'ใช้งาน' : 'ปิด' }); if (res && res.ok) loadAdmin(); });
