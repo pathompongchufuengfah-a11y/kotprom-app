@@ -400,7 +400,7 @@ const MON = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','ม�
 const MON_FULL = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
 
 let S = null;            // สถานะล่าสุดจากเซิร์ฟเวอร์
-const APP_V = '2026-12-22c';
+const APP_V = '2026-12-22d';
 const KS = ':' + String(API_URL).slice(-24);   // ต่อท้ายคีย์ localStorage ทุกตัว กันชนกับระบบอื่นที่ใช้โดเมน github.io เดียวกัน
 const LK = 'kp.liff:' + String(API_URL).slice(-24);   // คีย์จำ LIFF ID แยกตามระบบ   // รุ่นหน้าแอป — ขึ้นท้ายจอ ไว้เช็คว่าอัปไฟล์ใหม่ขึ้น GitHub แล้วจริง (แก้ทุกครั้งที่ปล่อยรุ่นใหม่)
 /** ป้ายท้ายจอ: รุ่นหน้าแอป + เปิดจากที่ไหน (กลุ่ม = กดเข้างานแล้วแจ้งกลุ่มเองได้) */
@@ -462,6 +462,7 @@ function lineErr(e) {
 }
 let skew = 0;            // เวลาเซิร์ฟเวอร์ − เวลาเครื่อง
 let lvWhy = '';
+let fxD = '', fxI = '', fxO = '', fxW = '';   // รอบ 22d: ฟอร์มขอแก้เวลา
 let tab = 'time', bossTab = 'home', homeBranch = '', payBranch = '';
 let busy = {};           // ปุ่มที่กำลังบันทึก (ไม่ล็อกหน้าจอ แค่กันกดซ้ำปุ่มเดิม)
 let armed = '';          // ปุ่มที่รอแตะยืนยันครั้งที่สอง
@@ -1835,6 +1836,32 @@ function calCell(c) {
   return `<button data-k="${c.k}" class="${cls}${c.ahead > 0 ? ' fut' : ''}" ${shut ? 'disabled' : ''}>${+c.k.slice(8)}${tag ? `<i>${esc(tag)}</i>` : ''}</button>`;
 }
 
+/** รอบ 22d: ลืมกดเวลา → พนักงานขอแก้ (ระบบไม่เติมเวลาให้เอง) ผู้จัดการสาขา/เจ้าของอนุมัติ */
+function fixCardHtml() {
+  const mine = (S.myFixes || []).map(f => `<div class="item"><div class="main"><div class="name">${esc(f.day)}</div><div class="sub">${f.in ? 'เข้า ' + esc(f.in) : ''}${f.in && f.out ? ' · ' : ''}${f.out ? 'ออก ' + esc(f.out) : ''}</div></div>
+    <span class="pill ${f.status === 'อนุมัติ' ? 'green' : f.status === 'ไม่อนุมัติ' ? 'bad' : 'warn'}">${f.status === 'รอ' ? 'รออนุมัติ' : esc(f.status)}</span></div>`).join('');
+  return `<div class="card" id="fxCard"><h2>🕒 ลืมกดเวลา? ขอแก้</h2>
+    <div class="muted" style="margin-bottom:8px">ระบบจะไม่เติมเวลาให้เอง ใส่เวลาที่มาจริง แล้วรอผู้จัดการอนุมัติ (ย้อนหลังได้ไม่เกิน 7 วัน)</div>
+    <div class="field"><label for="fxD">วันที่</label><input id="fxD" type="date" value="${esc(fxD)}"></div>
+    <div class="field"><label for="fxI">เวลาเข้า (ถ้าลืมกดเข้า)</label><input id="fxI" type="time" value="${esc(fxI)}"></div>
+    <div class="field"><label for="fxO">เวลาออก (ถ้าลืมกดออก)</label><input id="fxO" type="time" value="${esc(fxO)}"></div>
+    <div class="field"><label for="fxW">เหตุผล</label><input id="fxW" value="${esc(fxW)}" maxlength="100" placeholder="เช่น ลืมกดเข้างาน"></div>
+    <button class="btn" id="fxGo" ${busy.fixReq ? 'disabled' : ''}>${busy.fixReq ? '<span class="busy">กำลังส่ง</span>' : 'ส่งคำขอแก้เวลา'}</button>
+    ${mine ? `<div class="list" style="margin-top:10px">${mine}</div>` : ''}</div>`;
+}
+function wireFix() {
+  [['fxD', v => { fxD = v; }], ['fxI', v => { fxI = v; }], ['fxO', v => { fxO = v; }], ['fxW', v => { fxW = v; }]].forEach(([id, f]) => { const el = document.getElementById(id); if (el) el.oninput = () => f(el.value); });
+  const go = document.getElementById('fxGo');
+  if (go) go.onclick = async () => {
+    if (!fxD) return toast('⚠️ เลือกวันที่ก่อนนะ', 'bad');
+    if (!fxI && !fxO) return toast('⚠️ ใส่เวลาเข้า หรือเวลาออก อย่างน้อยหนึ่งอย่าง', 'bad');
+    if (!fxW.trim()) return toast('⚠️ ใส่เหตุผลสั้นๆ ก่อนนะ', 'bad');
+    const r = await act('fixReq', { date: fxD, in: fxI, out: fxO, reason: fxW.trim() });
+    if (r && r.ok) { fxD = fxI = fxO = fxW = ''; }
+    render();
+  };
+}
+
 function renderLeave() {
   const app = document.getElementById('app');
   const cal = S.cal || [], lc = S.leaveCfg || {}, wage = S.me.wage || 0;
@@ -1897,6 +1924,7 @@ function renderLeave() {
     ${whyBox}
     <button class="btn" id="lvGo" ${picked.length && !busy.leave ? '' : 'disabled'}>${busy.leave ? '<span class="busy">กำลังส่ง</span>' :
       picked.length ? `ส่ง${isPass ? 'ขอเข้าสาย' : 'ใบลา'} ${picked.length} วัน` : 'แตะวันในปฏิทินก่อน'}<small>ระบบนับให้ทันที · ผู้จัดการตรวจตอนปิดงวด</small></button>
+    <div class="gap"></div>${fixCardHtml()}
     ${mine ? `<div class="gap"></div><div class="card" id="myLv"><h2>ใบลาของฉัน</h2><div class="list">${mine}</div></div>` : ''}`;
   app.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { leaveType = b.dataset.t; leaveSel = []; render(); });
   app.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
@@ -1914,6 +1942,7 @@ function renderLeave() {
     const r = await act('leaveCert', { id: b.dataset.cert, pic });
     if (r && r.ok) render();
   });
+  wireFix();
   document.getElementById('lvGo').onclick = async () => {
     if (co && !isPass && !lvWhy.trim()) { document.getElementById('lvWhy').focus(); return toast('⚠️ ใส่เหตุผลการลาก่อนนะ', 'bad'); }
     const r = await act('leave', Object.assign({ type: leaveType, dates: leaveSel.slice().sort() }, co && !isPass ? { reason: lvWhy.trim() } : {}));
@@ -2123,6 +2152,10 @@ function bossTodayHtml(r) {
       <div class="muted" style="font-size:15px">${esc(c.at)} · อนุมัติแล้ว ${esc(c.name)} ใช้เครื่องใหม่ได้ทันที ประวัติเดิมย้ายตาม</div></div></div>
       <div class="row" style="margin-top:10px"><button class="small-btn green" data-cy="${esc(c.id)}" style="flex:1">${armed === 'cy' + c.id ? 'แตะอีกครั้ง ยืนยัน' : 'อนุมัติ'}</button>
       <button class="small-btn red" data-cn="${esc(c.id)}" style="flex:1">${armed === 'cn' + c.id ? 'แตะอีกครั้ง' : 'ไม่อนุมัติ'}</button></div></div>`).join('')}
+    ${(r.fixes || []).map(c => `<div class="card" style="border-color:var(--brand)"><div class="row" style="flex-wrap:nowrap"><div style="flex:1;min-width:0"><b>🕒 ${esc(c.name)} ขอแก้เวลา</b>${c.branch ? ` <span class="pill blue">${esc(c.branch)}</span>` : ''}
+      <div class="muted" style="font-size:15px">${esc(c.day)} · ${c.in ? 'เข้า ' + esc(c.in) : ''}${c.in && c.out ? ' · ' : ''}${c.out ? 'ออก ' + esc(c.out) : ''}<br>เหตุผล: ${esc(c.reason)}</div></div></div>
+      <div class="row" style="margin-top:10px"><button class="small-btn green" data-fy="${esc(c.id)}" style="flex:1">${armed === 'fy' + c.id ? 'แตะอีกครั้ง ยืนยัน' : 'อนุมัติ'}</button>
+      <button class="small-btn red" data-fn="${esc(c.id)}" style="flex:1">${armed === 'fn' + c.id ? 'แตะอีกครั้ง' : 'ไม่อนุมัติ'}</button></div></div>`).join('')}
     ${S.canJoin ? `<div class="card"><div class="row" style="flex-wrap:nowrap"><div style="flex:1;min-width:0"><b>👤 คุณทำงานในร้านนี้ด้วย?</b>
 </div>
       <button class="small-btn" id="joinGo">ลงชื่อ</button></div></div>` : ''}
@@ -2209,7 +2242,14 @@ function holidayForm(r) {
 
 const lvReason = {};   // เหตุผลที่พิมพ์ค้างไว้ (กันหายตอนหน้าวาดใหม่หลังแตะครั้งแรก)
 function blockedCard() {
-  const bl = (S.leaveCfg || {}).blocked || [];
+  const lcf = S.leaveCfg || {};
+  if (lcf.openOnly) {   // รอบ 22d: ลากิจได้เฉพาะวันที่เปิดให้
+    const op = lcf.open || [];
+    return `<div class="card"><b>✅ วันที่เปิดให้ลากิจ</b><div class="muted" style="font-size:15px;margin:4px 0">วันอื่นๆ พนักงานยังกดขอได้ แต่จะส่งให้ผู้จัดการตัดสินเอง</div>
+    <div class="row"><input type="date" id="blkD" style="flex:1"><button class="small-btn" id="blkAdd">เปิดวันนี้</button></div>
+    ${op.length ? `<div class="list" style="margin-top:8px">${op.map(d => `<div class="item"><div class="main">${+String(d).slice(8)} ${MON[+String(d).slice(5, 7) - 1]}</div><button class="small-btn ghost" data-blkoff="${esc(d)}">ปิดวันนี้</button></div>`).join('')}</div>` : ''}</div>`;
+  }
+  const bl = lcf.blocked || [];
   return `<div class="card"><b>⛔ วันที่ห้ามลากิจ</b>
     <div class="row"><input type="date" id="blkD" style="flex:1"><button class="small-btn" id="blkAdd">ห้ามวันนี้</button></div>
     ${bl.length ? `<div class="list" style="margin-top:8px">${bl.map(d => `<div class="item"><div class="main">${+String(d).slice(8)} ${MON[+String(d).slice(5, 7) - 1]}</div><button class="small-btn ghost" data-blkoff="${esc(d)}">เปิดให้ลา</button></div>`).join('')}</div>` : ''}</div>`;
@@ -2464,6 +2504,9 @@ function wireBoss(app) {
     const claim = async (id, yes) => { await act('claimDecide', { id, yes }, () => { r.claims = (r.claims || []).filter(c => c.id !== id); }); loadBoss(); };   // การ์ดหายทันที
     app.querySelectorAll('[data-cy]').forEach(b => b.onclick = () => twoTap('cy' + b.dataset.cy, () => claim(b.dataset.cy, true)));
     app.querySelectorAll('[data-cn]').forEach(b => b.onclick = () => twoTap('cn' + b.dataset.cn, () => claim(b.dataset.cn, false)));
+    const fix = async (id, yes) => { await act('fixDecide', { id, yes }, () => { r.fixes = (r.fixes || []).filter(c => c.id !== id); }); loadBoss(); };   // รอบ 22d
+    app.querySelectorAll('[data-fy]').forEach(b => b.onclick = () => twoTap('fy' + b.dataset.fy, () => fix(b.dataset.fy, true)));
+    app.querySelectorAll('[data-fn]').forEach(b => b.onclick = () => twoTap('fn' + b.dataset.fn, () => fix(b.dataset.fn, false)));
     const jg = document.getElementById('joinGo');
     if (jg) jg.onclick = () => { joinMode = true; regMode = ''; regPick = ''; render(); window.scrollTo(0, 0); };
     const pp = document.getElementById('phPurge');
@@ -2474,8 +2517,8 @@ function wireBoss(app) {
   }
   if (bossTab === 'leaves') {
     const ba = document.getElementById('blkAdd');
-    if (ba) ba.onclick = async () => { const d = val('blkD'); if (!d) return toast('⚠️ เลือกวันที่ก่อน', 'bad'); const res = await act('setLeaveBlocked', { dates: [d], on: true }); if (res && res.ok) { refresh(); loadBoss(); } };
-    app.querySelectorAll('[data-blkoff]').forEach(b => b.onclick = async () => { const res = await act('setLeaveBlocked', { dates: [b.dataset.blkoff], on: false }); if (res && res.ok) { refresh(); loadBoss(); } });
+    if (ba) ba.onclick = async () => { const d = val('blkD'); if (!d) return toast('⚠️ เลือกวันที่ก่อน', 'bad'); const res = await act('setLeaveBlocked', { dates: [d], on: !(S.leaveCfg || {}).openOnly }); if (res && res.ok) { refresh(); loadBoss(); } };
+    app.querySelectorAll('[data-blkoff]').forEach(b => b.onclick = async () => { const res = await act('setLeaveBlocked', { dates: [b.dataset.blkoff], on: !!(S.leaveCfg || {}).openOnly }); if (res && res.ok) { refresh(); loadBoss(); } });
     app.querySelectorAll('[data-ok]').forEach(b => b.onclick = async () => { const x = r.items.filter(i => i.id === b.dataset.ok)[0];
       await act('decide', { id: b.dataset.ok, decision: 'อนุมัติ' }, () => { if (x && x.todo) { x.todo = false; r.todo = Math.max(0, (r.todo || 0) - 1); } }); loadBoss(); });
     app.querySelectorAll('[id^="r_"]').forEach(el => el.oninput = () => { lvReason[el.id.slice(2)] = el.value; });
@@ -3285,6 +3328,7 @@ var LESSONS = {
     { sel: '#app .cal button.fut[data-k]:not([disabled])', tap: 1, mood: 'wink', say: 'แตะวันที่จะลา', sub: 'เลือกได้หลายวัน แตะซ้ำ = ไม่เอาวันนั้น' },
     { sel: '#lvWhy', type: 1, nw: 'g', when: CO, mood: 'search', say: 'พิมพ์เหตุผลการลา (ต้องใส่)', sub: 'ลองพิมพ์ เช่น ธุระที่บ้าน' },
     { sel: '#lvGo', tap: 1, mood: 'happy', say: 'ดูสรุปแล้ว แตะปุ่มส่งใบลา', sub: 'ระบบนับแรงที่หักให้เอง' },
+    { sel: '#fxCard', opt: 1, nw: 'n', mood: 'search', say: 'ลืมกดเวลาเข้า-ออก? ขอแก้ตรงนี้', sub: 'ระบบไม่เติมเวลาให้เอง · ใส่เวลาที่มาจริง แล้วรอผู้จัดการอนุมัติ (ย้อนหลังได้ 7 วัน)', next: 'เข้าใจแล้ว' },
     { sel: '#myLv', mood: 'party', say: 'ใบลาขึ้นตรงนี้แล้ว',
       sub: () => CO() ? 'สถานะ "รออนุมัติ" · เจ้าของหรือผู้จัดการบริษัทตัดสิน แล้วผลขึ้นในกลุ่มไลน์ · ลาผิดวัน แตะ ⋯ แล้วยกเลิกได้'
                       : 'ผู้จัดการจะติ๊กยืนยันในแอป · ลาผิดวัน แตะ ⋯ แล้วยกเลิกได้', next: 'เข้าใจแล้ว' },
