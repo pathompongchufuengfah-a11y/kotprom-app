@@ -400,7 +400,7 @@ const MON = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','ม�
 const MON_FULL = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
 
 let S = null;            // สถานะล่าสุดจากเซิร์ฟเวอร์
-const APP_V = '2026-12-22d';
+const APP_V = '2026-12-22e';
 const KS = ':' + String(API_URL).slice(-24);   // ต่อท้ายคีย์ localStorage ทุกตัว กันชนกับระบบอื่นที่ใช้โดเมน github.io เดียวกัน
 const LK = 'kp.liff:' + String(API_URL).slice(-24);   // คีย์จำ LIFF ID แยกตามระบบ   // รุ่นหน้าแอป — ขึ้นท้ายจอ ไว้เช็คว่าอัปไฟล์ใหม่ขึ้น GitHub แล้วจริง (แก้ทุกครั้งที่ปล่อยรุ่นใหม่)
 /** ป้ายท้ายจอ: รุ่นหน้าแอป + เปิดจากที่ไหน (กลุ่ม = กดเข้างานแล้วแจ้งกลุ่มเองได้) */
@@ -576,6 +576,7 @@ async function boot() {
   setTimeout(() => { if (S && S.registered && !myText) loadMy(); }, 1500);          // เตรียมแท็บ ของฉัน ไว้ก่อน
   setInterval(() => { if (tab === 'time') renderTime(); }, 15000);                  // ป้ายเงินบนปุ่มเดินตามเวลาจริง
   setInterval(() => { if (!document.hidden && !anyBusy()) refresh(); }, 60000);     // ข้อมูลสดทุก 60 วินาที
+  setInterval(liveTick, 20000);                                                      // รอบ 22e: รายงานเจ้าของ/หน้าผู้จัดการ รีเฟรชเองทุก 20 วินาที
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !anyBusy()) refresh(); });
 }
 
@@ -1057,6 +1058,30 @@ function renderTestBar() {
 // ===================== รอบ 22b: โหมดเจ้าของ (รายงานทุกสาขา + ตั้งค่าแยกสาขา) =====================
 let ownView = 'report', ownDate = '', ownBr = '', ownData = null, ownSet = null, ownObs = null;
 const OW_COL = ['#E8710A', '#1A73E8', '#188038', '#A142F4', '#D93025', '#00838F'];   // เส้นสีประจำสาขา
+/** รอบ 22e: รายงานสด — ดึงข้อมูลใหม่เงียบๆ ทุก 20 วินาที เฉพาะตอนเปิดดูรายงานอยู่ · ไม่รบกวนตอนพิมพ์/ดูรูป/น้องพร้อมสอน · วาดใหม่เมื่อข้อมูลเปลี่ยนเท่านั้น */
+let liveBusy = false, liveSig = '';
+async function liveTick() {
+  if (liveBusy || document.hidden || anyBusy() || !S || PRACTICE) return;
+  const tut = document.getElementById('tut'); if (tut && !tut.hidden) return;
+  if (document.getElementById('phView')) return;
+  const ae = document.activeElement; if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
+  const own = tab === 'owner' && ownView === 'report' && ownData && ownData.ok;
+  const bos = tab === 'boss' && (bossTab === 'home' || bossTab === 'today') && bossCache[bossTab] && bossCache[bossTab].ok;
+  if (!own && !bos) return;
+  const g = TUT_GEN; liveBusy = true;
+  try {
+    const r = await api('bossToday', { date: own ? ownDate : bossDate });
+    if (g !== TUT_GEN || !r || !r.ok) return;
+    const sig = JSON.stringify(r.rows) + '|' + (r.fixes || []).length + '|' + (r.claims || []).length;
+    const old = own ? ownData : bossCache[bossTab];
+    const osig = JSON.stringify(old.rows) + '|' + (old.fixes || []).length + '|' + (old.claims || []).length;
+    if (sig === osig) return;
+    if (own && tab === 'owner' && ownView === 'report') { ownData = r; renderOwner(); }
+    else if (bos && tab === 'boss') { bossCache[bossTab] = r; renderBoss(); }
+    liveSig = sig;
+  } catch (e) { /* ครั้งนี้พลาดก็รอรอบหน้า */ }
+  finally { liveBusy = false; }
+}
 async function loadOwner() {
   const g = TUT_GEN, v = ownView;
   try {
