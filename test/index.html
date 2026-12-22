@@ -400,7 +400,7 @@ const MON = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','ม�
 const MON_FULL = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
 
 let S = null;            // สถานะล่าสุดจากเซิร์ฟเวอร์
-const APP_V = '2026-12-22b';
+const APP_V = '2026-12-22c';
 const KS = ':' + String(API_URL).slice(-24);   // ต่อท้ายคีย์ localStorage ทุกตัว กันชนกับระบบอื่นที่ใช้โดเมน github.io เดียวกัน
 const LK = 'kp.liff:' + String(API_URL).slice(-24);   // คีย์จำ LIFF ID แยกตามระบบ   // รุ่นหน้าแอป — ขึ้นท้ายจอ ไว้เช็คว่าอัปไฟล์ใหม่ขึ้น GitHub แล้วจริง (แก้ทุกครั้งที่ปล่อยรุ่นใหม่)
 /** ป้ายท้ายจอ: รุ่นหน้าแอป + เปิดจากที่ไหน (กลุ่ม = กดเข้างานแล้วแจ้งกลุ่มเองได้) */
@@ -1027,7 +1027,7 @@ function adminButton() {
   };
 }
 // รอบ 22a: แถบสลับบทบาท — โผล่เฉพาะห้องทดสอบ (เซิร์ฟเวอร์ส่ง me.test เมื่อมี TEST_MODE) · ร้านจริงไม่เคยได้ฟิลด์นี้
-const TEST_VIEWS = [['เจ้าของ', 'เจ้าของ'], ['ผู้จัดการ', 'ผู้จัดการร้าน'], ['ผู้จัดการบริษัท', 'ผจก.บริษัท'], ['ผู้จัดการสาขา', 'ผจก.สาขา'], ['ฝ่ายบัญชี', 'ฝ่ายบัญชี'], ['พนักงาน', 'พนักงาน']];
+const TEST_VIEWS = [['เจ้าของ', 'เจ้าของ'], ['ผู้จัดการบริษัท', 'ผจก.บริษัท'], ['ผู้จัดการสาขา', 'ผจก.สาขา'], ['ฝ่ายบัญชี', 'ฝ่ายบัญชี'], ['พนักงาน', 'พนักงาน']];
 function renderTestBar() {
   let bar = document.getElementById('testBar');
   const on = !!(S && S.me && S.me.test) && !PRACTICE;
@@ -1209,9 +1209,10 @@ function render() {
   dt.textContent = S.day.label;
   // ไม่นับเป็นพนักงาน (ผู้สร้าง/แอดมิน/เจ้าของ/ผู้จัดการที่ไม่ต้องลงเวลา) = ไม่มีหน้าลงเวลา/ขอลา/ของฉัน
   const tabs = S.me.noClock ? [['audit', TAB_ICON.audit, 'ประวัติ']]
-    : [['time', TAB_ICON.time, 'ลงเวลา'], ['leave', TAB_ICON.leave, 'ขอลา'], ['my', TAB_ICON.my, 'ของฉัน'], ['audit', TAB_ICON.audit, 'ประวัติ']];
+    : [['time', TAB_ICON.time, 'ลงเวลา'], ['leave', TAB_ICON.leave, 'ขอลา']].concat(S.noMoney ? [] : [['my', TAB_ICON.my, 'ของฉัน']], [['audit', TAB_ICON.audit, 'ประวัติ']]);   // รอบ 22c: ตำแหน่งที่ตั้งว่าห้ามเห็นเงิน = ไม่มีแท็บ "ของฉัน" (หน้ายอดเงินตัวเอง)
   if (S.me.boss) tabs.push(['boss', TAB_ICON.boss, 'ผู้จัดการ']);
   if ((S.me.owner || S.me.companyMgr) && !S.me.acct) tabs.push(['owner', TAB_ICON.owner, 'เจ้าของ']);   // รอบ 22b: โหมดเจ้าของ = รายงานทุกสาขา + ตั้งค่าแยกสาขา
+  if (tab === 'my' && S.noMoney) tab = 'time';
   if (S.me.noClock && !tabs.some(t => t[0] === tab)) { tab = S.me.boss ? 'boss' : 'audit'; if (S.me.boss) bossTab = 'home'; setTimeout(() => { if (tab === 'boss') loadBoss(); else loadAudit(); }, 0); }
   const nav = document.getElementById('tabs');
   nav.hidden = false;
